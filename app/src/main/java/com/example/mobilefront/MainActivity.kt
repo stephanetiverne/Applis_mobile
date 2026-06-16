@@ -12,12 +12,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -25,6 +28,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -50,6 +54,69 @@ private const val BASE_URL = "https://applis-mobile.onrender.com" // Remplace pa
 private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 private val httpClient = OkHttpClient()
 
+private val PrimaryBackground = Color(0xFF0A1929)
+private val VeryDarkBackground = Color(0xFF050D17)
+
+private val HeaderBlue = Color(0xFF1565C0)
+
+private val CardBackground = Color(0xFF1E293B)
+private val FieldBorder = Color(0xFF64748B)
+
+private val TextPrimary = Color(0xFFF8FAFC)
+private val TextSecondary = Color(0xFFCBD5E1)
+
+private val AccentBlue = Color(0xFF3B82F6)
+
+private val SuccessGreen = Color(0xFF22C55E)
+private val WarningOrange = Color(0xFFF59E0B)
+private val ErrorRed = Color(0xFFEF4444)
+
+@Composable
+private fun BaseFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = TextPrimary,
+    unfocusedTextColor = TextPrimary,
+    disabledTextColor = TextSecondary,
+    errorTextColor = TextPrimary,
+    focusedContainerColor = VeryDarkBackground,
+    unfocusedContainerColor = VeryDarkBackground,
+    disabledContainerColor = VeryDarkBackground,
+    errorContainerColor = VeryDarkBackground,
+    cursorColor = AccentBlue,
+    errorCursorColor = ErrorRed,
+    focusedBorderColor = FieldBorder,
+    unfocusedBorderColor = FieldBorder,
+    disabledBorderColor = FieldBorder,
+    errorBorderColor = ErrorRed,
+    focusedLeadingIconColor = TextSecondary,
+    unfocusedLeadingIconColor = TextSecondary,
+    disabledLeadingIconColor = TextSecondary,
+    errorLeadingIconColor = ErrorRed,
+    focusedTrailingIconColor = TextSecondary,
+    unfocusedTrailingIconColor = TextSecondary,
+    disabledTrailingIconColor = TextSecondary,
+    errorTrailingIconColor = ErrorRed,
+    focusedLabelColor = AccentBlue,
+    unfocusedLabelColor = TextSecondary,
+    disabledLabelColor = TextSecondary,
+    errorLabelColor = ErrorRed,
+    focusedPlaceholderColor = TextSecondary,
+    unfocusedPlaceholderColor = TextSecondary,
+    disabledPlaceholderColor = TextSecondary,
+    errorPlaceholderColor = TextSecondary,
+    focusedSupportingTextColor = TextSecondary,
+    unfocusedSupportingTextColor = TextSecondary,
+    disabledSupportingTextColor = TextSecondary,
+    errorSupportingTextColor = ErrorRed,
+    focusedPrefixColor = TextSecondary,
+    unfocusedPrefixColor = TextSecondary,
+    disabledPrefixColor = TextSecondary,
+    errorPrefixColor = TextSecondary,
+    focusedSuffixColor = TextSecondary,
+    unfocusedSuffixColor = TextSecondary,
+    disabledSuffixColor = TextSecondary,
+    errorSuffixColor = TextSecondary
+)
+
 data class Etudiant(
     val numero: String,
     val nom: String,
@@ -67,9 +134,9 @@ data class Etudiant(
 
     val statutColor: Color
         get() = when (statut) {
-            "Admis" -> Color(0xFF2E7D32)
-            "Redoublant" -> Color(0xFFEF6C00)
-            else -> Color(0xFFC62828)
+            "Admis" -> SuccessGreen
+            "Redoublant" -> WarningOrange
+            else -> ErrorRed
         }
 }
 
@@ -84,10 +151,10 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     topBar = {
                         CenterAlignedTopAppBar(
-                            title = { Text("Gestion des Étudiants") },
+                            title = { Text("Gestion des étudiants") },
                             colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                containerColor = HeaderBlue,
+                                titleContentColor = TextPrimary
                             )
                         )
                     }
@@ -110,6 +177,10 @@ fun EtudiantFormScreen(modifier: Modifier = Modifier) {
     var showDeleteDialog by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
     var apiError by remember { mutableStateOf<String?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+    var statusColor by remember { mutableStateOf(TextPrimary) }
+    var showAllEtudiants by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
@@ -138,305 +209,416 @@ fun EtudiantFormScreen(modifier: Modifier = Modifier) {
         }
     }
 
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.BottomCenter
+    val filteredEtudiants = remember(etudiants, searchQuery) {
+        if (searchQuery.isBlank()) etudiants
+        else {
+            val query = searchQuery.trim().lowercase()
+            etudiants.filter {
+                it.nom.lowercase().contains(query) || it.numero.lowercase().contains(query)
+            }
+        }
+    }
+
+    LaunchedEffect(statusMessage) {
+        if (statusMessage != null) {
+            delay(4000)
+            statusMessage = null
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(PrimaryBackground)
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Text(
-                "Portail Académique",
+                "Tableau de bord",
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.primary,
+                color = HeaderBlue,
                 modifier = Modifier.padding(bottom = 4.dp)
             )
+            Text(
+                "Suivi des performances, gestion et statut des élèves",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextSecondary
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            SnackbarHost(hostState = snackbarHostState)
+        }
 
-            apiError?.let {
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Rechercher un étudiant") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            singleLine = true,
+            colors = BaseFieldColors()
+        )
+
+        statusMessage?.let { message ->
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = statusColor.copy(alpha = 0.16f))
+            ) {
                 Text(
-                    text = it,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.fillMaxWidth()
+                    text = message,
+                    color = statusColor,
+                    modifier = Modifier.padding(12.dp)
                 )
             }
+        }
+
+        apiError?.let { errorMessage ->
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = ErrorRed.copy(alpha = 0.15f))
+            ) {
+                Text(
+                    text = errorMessage,
+                    color = TextPrimary,
+                    modifier = Modifier.padding(16.dp)
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Card(
+                modifier = Modifier.weight(1f),
+                colors = CardDefaults.cardColors(containerColor = CardBackground)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("Inscrits", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    Spacer(Modifier.height(8.dp))
+                    Text("${etudiants.size}", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = TextPrimary)
+                }
+            }
+            Card(
+                modifier = Modifier.weight(1f),
+                colors = CardDefaults.cardColors(containerColor = CardBackground)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("Moyenne générale", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    Spacer(Modifier.height(8.dp))
+                    val moyenneGenerale = etudiants.mapNotNull { it.moyenne.replace(',', '.').toDoubleOrNull() }.takeIf { it.isNotEmpty() }?.average()
+                    Text(
+                        moyenneGenerale?.let { String.format("%.1f", it) } ?: "--",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = TextPrimary
+                    )
+                }
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+            colors = CardDefaults.cardColors(containerColor = CardBackground)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Ajout et modification", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = TextPrimary)
+
+                OutlinedTextField(
+                    value = numeroEtudiant,
+                    onValueChange = { numeroEtudiant = it },
+                    label = { Text("Numéro Étudiant") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = numeroExiste,
+                    colors = BaseFieldColors(),
+                    trailingIcon = {
+                        if (numeroExiste) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = "Numéro existe déjà",
+                                tint = ErrorRed
+                            )
+                        }
+                    },
+                    supportingText = {
+                        if (numeroExiste) {
+                            Text("Ce numéro existe déjà.", color = ErrorRed)
+                        }
+                    }
+                )
+
+                OutlinedTextField(
+                    value = nomEtudiant,
+                    onValueChange = { nomEtudiant = it },
+                    label = { Text("Nom de l'Étudiant") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    colors = BaseFieldColors()
+                )
+
+                OutlinedTextField(
+                    value = moyenneEtudiant,
+                    onValueChange = { moyenneEtudiant = it },
+                    label = { Text("Moyenne (sur 20)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    isError = !isMoyenneValide,
+                    colors = BaseFieldColors(),
+                    supportingText = {
+                        if (!isMoyenneValide) {
+                            Text("La note doit être comprise entre 0 et 20", color = ErrorRed)
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            coroutineScope.launch {
+                                try {
+                                    val newEtudiant = addEtudiant(numeroEtudiant, nomEtudiant, moyenneEtudiant)
+                                    etudiants = etudiants + newEtudiant
+                                    clearForm()
+                                    statusMessage = "Étudiant ajouté avec succès"
+                statusColor = SuccessGreen
+                snackbarHostState.showSnackbar("Étudiant ajouté avec succès")
+                                } catch (t: Throwable) {
+                                    statusMessage = "Erreur ajout : ${t.message}"
+                statusColor = ErrorRed
+                snackbarHostState.showSnackbar("Erreur ajout : ${t.message}")
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        enabled = isNumeroValide && nomEtudiant.isNotBlank() && moyenneEtudiant.isNotBlank() && isMoyenneValide
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Ajouter")
+                    }
+
+                    Button(
+                        onClick = {
+                            coroutineScope.launch {
+                                try {
+                                    updateEtudiant(originalNumero, nomEtudiant, moyenneEtudiant)
+                                    etudiants = etudiants.toMutableList().apply {
+                                        set(selectedIndex, Etudiant(numeroEtudiant, nomEtudiant, moyenneEtudiant))
+                                    }
+                                    clearForm()
+                                    snackbarHostState.showSnackbar("Étudiant modifié avec succès")
+                                } catch (t: Throwable) {
+                                    snackbarHostState.showSnackbar("Erreur modification : ${t.message}")
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        enabled = selectedIndex >= 0 && isNumeroValide && nomEtudiant.isNotBlank() && moyenneEtudiant.isNotBlank() && isMoyenneValide,
+                        colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = TextPrimary)
+                    ) {
+                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Modifier")
+                    }
+                }
+
+                Button(
+                    onClick = { if (selectedIndex >= 0) showDeleteDialog = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = selectedIndex >= 0,
+                    colors = ButtonDefaults.buttonColors(containerColor = ErrorRed, contentColor = TextPrimary)
+                ) {
+                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Supprimer")
+                }
+            }
+        }
+
+        Text(
+            "Liste des Étudiants (${filteredEtudiants.size} résultats)",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = TextPrimary,
+            modifier = Modifier.padding(top = 8.dp)
+        )
+
+        if (isLoading) {
+            Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        } else if (etudiants.isEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = CardBackground)
+            ) {
+                Text(
+                    "Aucun étudiant chargé pour le moment.",
+                    modifier = Modifier.padding(20.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary
+                )
+            }
+        } else {
+            val displayedEtudiants = if (showAllEtudiants || filteredEtudiants.size <= 5) filteredEtudiants else filteredEtudiants.take(5)
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                itemsIndexed(displayedEtudiants) { index, etudiant ->
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                selectedIndex = index
+                                originalNumero = etudiant.numero
+                                numeroEtudiant = etudiant.numero
+                                nomEtudiant = etudiant.nom
+                                moyenneEtudiant = etudiant.moyenne
+                            },
+                        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                        colors = if (selectedIndex == index) {
+                            CardDefaults.cardColors(containerColor = HeaderBlue.copy(alpha = 0.18f))
+                        } else {
+                            CardDefaults.cardColors(containerColor = CardBackground)
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(etudiant.nom, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = TextPrimary)
+                                Text("N° ${etudiant.numero}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                Spacer(Modifier.height(4.dp))
+                                Text("Moyenne : ${etudiant.moyenne} / 20", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .background(etudiant.statutColor.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = etudiant.statut,
+                                    color = etudiant.statutColor,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (etudiants.size > 5) {
+                Spacer(modifier = Modifier.height(12.dp))
+                TextButton(
+                    onClick = { showAllEtudiants = !showAllEtudiants },
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                ) {
+                    Text(
+                        if (showAllEtudiants) "Voir moins" else "Voir plus",
+                        color = AccentBlue,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+
+        if (etudiants.isNotEmpty()) {
+            val countAdmis = etudiants.count { it.statut == "Admis" }
+            val countRedoublant = etudiants.count { it.statut == "Redoublant" }
+            val countExclus = etudiants.count { it.statut == "Exclus" }
+            val totalCount = etudiants.size
+            val sweepAdmis = 360f * countAdmis / totalCount
+            val sweepRedoublant = 360f * countRedoublant / totalCount
+            val sweepExclus = 360f * countExclus / totalCount
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                colors = CardDefaults.cardColors(containerColor = CardBackground)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    OutlinedTextField(
-                        value = numeroEtudiant,
-                        onValueChange = { numeroEtudiant = it },
-                        label = { Text("Numéro Étudiant") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        isError = numeroExiste,
-                        trailingIcon = {
-                            if (numeroExiste) {
-                                Icon(
-                                    imageVector = Icons.Default.Warning,
-                                    contentDescription = "Numéro existe déjà",
-                                    tint = MaterialTheme.colorScheme.error
-                                )
-                            }
-                        },
-                        supportingText = {
-                            if (numeroExiste) {
-                                Text("Ce numéro existe déjà.", color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                    )
-
-                    OutlinedTextField(
-                        value = nomEtudiant,
-                        onValueChange = { nomEtudiant = it },
-                        label = { Text("Nom de l'Étudiant") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-
-                    TextField(
-                        value = moyenneEtudiant,
-                        onValueChange = { moyenneEtudiant = it },
-                        label = { Text("Moyenne (sur 20)") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        isError = !isMoyenneValide,
-                        supportingText = {
-                            if (!isMoyenneValide) {
-                                Text("La note doit être comprise entre 0 et 20", color = MaterialTheme.colorScheme.error)
-                            }
-                        },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Répartition des statuts",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary,
+                        modifier = Modifier.padding(bottom = 12.dp)
                     )
 
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                coroutineScope.launch {
-                                    try {
-                                        val newEtudiant = addEtudiant(numeroEtudiant, nomEtudiant, moyenneEtudiant)
-                                        etudiants = etudiants + newEtudiant
-                                        clearForm()
-                                        snackbarHostState.showSnackbar("Étudiant ajouté avec succès")
-                                    } catch (t: Throwable) {
-                                        snackbarHostState.showSnackbar("Erreur ajout : ${t.message}")
-                                    }
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                            enabled = isNumeroValide && nomEtudiant.isNotBlank() && moyenneEtudiant.isNotBlank() && isMoyenneValide,
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(2.dp))
-                            Text("Ajouter", maxLines = 1, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp))
-                        }
-
-                        Button(
-                            onClick = {
-                                coroutineScope.launch {
-                                    try {
-                                        updateEtudiant(originalNumero, nomEtudiant, moyenneEtudiant)
-                                        etudiants = etudiants.toMutableList().apply {
-                                            set(selectedIndex, Etudiant(numeroEtudiant, nomEtudiant, moyenneEtudiant))
-                                        }
-                                        clearForm()
-                                        snackbarHostState.showSnackbar("Étudiant modifié avec succès")
-                                    } catch (t: Throwable) {
-                                        snackbarHostState.showSnackbar("Erreur modification : ${t.message}")
-                                    }
-                                }
-                            },
-                            modifier = Modifier.weight(1.1f),
-                            enabled = selectedIndex >= 0 && isNumeroValide && nomEtudiant.isNotBlank() && moyenneEtudiant.isNotBlank() && isMoyenneValide,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00796B)),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
-                        ) {
-                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(2.dp))
-                            Text("Modifier", maxLines = 1, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp))
-                        }
-
-                        Button(
-                            onClick = {
-                                if (selectedIndex >= 0) {
-                                    showDeleteDialog = true
-                                }
-                            },
-                            modifier = Modifier.weight(1.2f),
-                            enabled = selectedIndex >= 0,
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
-                        ) {
-                            Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(2.dp))
-                            Text("Supprimer", maxLines = 1, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp))
-                        }
-                    }
-                }
-            }
-
-            Text(
-                "Tableau de Classe (${etudiants.size} inscrits)",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
-            )
-
-            if (isLoading) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    itemsIndexed(etudiants) { index, etudiant ->
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    selectedIndex = index
-                                    originalNumero = etudiant.numero
-                                    numeroEtudiant = etudiant.numero
-                                    nomEtudiant = etudiant.nom
-                                    moyenneEtudiant = etudiant.moyenne
-                                },
-                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                            colors = if (selectedIndex == index) {
-                                CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                            } else {
-                                CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                            }
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("N° ${etudiant.numero} — ${etudiant.nom}", fontWeight = FontWeight.Bold)
-                                    Text(
-                                        "Note finale : ${etudiant.moyenne} / 20",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-
-                                Box(
-                                    modifier = Modifier
-                                        .background(etudiant.statutColor.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
-                                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        text = etudiant.statut,
-                                        color = etudiant.statutColor,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (etudiants.isNotEmpty()) {
-                    val countAdmis = etudiants.count { it.statut == "Admis" }
-                    val countRedoublant = etudiants.count { it.statut == "Redoublant" }
-                    val countExclus = etudiants.count { it.statut == "Exclus" }
-                    val totalCount = etudiants.size
-                    val sweepAdmis = 360f * countAdmis / totalCount
-                    val sweepRedoublant = 360f * countRedoublant / totalCount
-                    val sweepExclus = 360f * countExclus / totalCount
-
-                    Card(
                         modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f))
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                text = "Répartition des statuts",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(bottom = 12.dp)
+                        Canvas(
+                            modifier = Modifier
+                                .size(120.dp)
+                                .padding(end = 12.dp)
+                        ) {
+                            val radius = size.minDimension / 2
+                            val center = Offset(size.width / 2, size.height / 2)
+                            var startAngle = -90f
+
+                            drawArc(
+                                color = SuccessGreen,
+                                startAngle = startAngle,
+                                sweepAngle = sweepAdmis,
+                                useCenter = true,
+                                topLeft = Offset(center.x - radius, center.y - radius),
+                                size = Size(radius * 2, radius * 2)
                             )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Canvas(
-                                    modifier = Modifier
-                                        .size(120.dp)
-                                        .padding(end = 12.dp)
-                                ) {
-                                    val radius = size.minDimension / 2
-                                    val center = Offset(size.width / 2, size.height / 2)
-                                    var startAngle = -90f
-
-                                    drawArc(
-                                        color = Color(0xFF2E7D32),
-                                        startAngle = startAngle,
-                                        sweepAngle = sweepAdmis,
-                                        useCenter = true,
-                                        topLeft = Offset(center.x - radius, center.y - radius),
-                                        size = Size(radius * 2, radius * 2)
-                                    )
-                                    startAngle += sweepAdmis
-                                    drawArc(
-                                        color = Color(0xFFEF6C00),
-                                        startAngle = startAngle,
-                                        sweepAngle = sweepRedoublant,
-                                        useCenter = true,
-                                        topLeft = Offset(center.x - radius, center.y - radius),
-                                        size = Size(radius * 2, radius * 2)
-                                    )
-                                    startAngle += sweepRedoublant
-                                    drawArc(
-                                        color = Color(0xFFC62828),
-                                        startAngle = startAngle,
-                                        sweepAngle = sweepExclus,
-                                        useCenter = true,
-                                        topLeft = Offset(center.x - radius, center.y - radius),
-                                        size = Size(radius * 2, radius * 2)
-                                    )
-                                }
-
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Admis : $countAdmis", color = Color(0xFF2E7D32), fontWeight = FontWeight.Medium)
-                                    Text("Redoublant : $countRedoublant", color = Color(0xFFEF6C00), fontWeight = FontWeight.Medium)
-                                    Text("Exclus : $countExclus", color = Color(0xFFC62828), fontWeight = FontWeight.Medium)
-                                }
-                            }
-                            Text(
-                                text = "Total : $totalCount étudiants",
-                                modifier = Modifier.fillMaxWidth(),
-                                textAlign = TextAlign.Center,
-                                style = MaterialTheme.typography.bodyMedium
+                            startAngle += sweepAdmis
+                            drawArc(
+                                color = WarningOrange,
+                                startAngle = startAngle,
+                                sweepAngle = sweepRedoublant,
+                                useCenter = true,
+                                topLeft = Offset(center.x - radius, center.y - radius),
+                                size = Size(radius * 2, radius * 2)
+                            )
+                            startAngle += sweepRedoublant
+                            drawArc(
+                                color = ErrorRed,
+                                startAngle = startAngle,
+                                sweepAngle = sweepExclus,
+                                useCenter = true,
+                                topLeft = Offset(center.x - radius, center.y - radius),
+                                size = Size(radius * 2, radius * 2)
                             )
                         }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Admis : $countAdmis", color = SuccessGreen, fontWeight = FontWeight.Medium)
+                            Text("Redoublant : $countRedoublant", color = WarningOrange, fontWeight = FontWeight.Medium)
+                            Text("Exclus : $countExclus", color = ErrorRed, fontWeight = FontWeight.Medium)
+                        }
                     }
+                    Text(
+                        text = "Total : $totalCount étudiants",
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary
+                    )
                 }
             }
         }
@@ -461,8 +643,12 @@ fun EtudiantFormScreen(modifier: Modifier = Modifier) {
                                 deleteEtudiant(originalNumero)
                                 etudiants = etudiants.filter { it.numero != originalNumero }
                                 clearForm()
+                                statusMessage = "Étudiant supprimé avec succès"
+                                statusColor = SuccessGreen
                                 snackbarHostState.showSnackbar("Étudiant supprimé avec succès")
                             } catch (t: Throwable) {
+                                statusMessage = "Erreur suppression : ${t.message}"
+                                statusColor = ErrorRed
                                 snackbarHostState.showSnackbar("Erreur suppression : ${t.message}")
                             }
                         }
