@@ -46,7 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mobilefront.ui.theme.MobileFrontTheme
 
-private const val BASE_URL = "https://VOTRE_BACKEND.onrender.com" // Remplace par l'URL publique de votre backend
+private const val BASE_URL = "https://applis-mobile.onrender.com" // Remplace par l'URL publique de votre backend
 private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 private val httpClient = OkHttpClient()
 
@@ -445,7 +445,6 @@ fun EtudiantFormScreen(modifier: Modifier = Modifier) {
     SnackbarHost(
         hostState = snackbarHostState,
         modifier = Modifier
-            .align(Alignment.BottomCenter)
             .padding(16.dp)
     )
 
